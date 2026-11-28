@@ -8,9 +8,12 @@ FROM toolchain AS build
 COPY Cargo.toml Cargo.lock ./
 COPY src/ src/
 COPY assets/ assets/
+# A cached Cargo target may be newer than source timestamps preserved by COPY.
 RUN --mount=type=cache,target=/root/.cargo/registry \
-    --mount=type=cache,target=/src/target \
-    cargo fmt --check \
+    --mount=type=cache,target=/src/target,sharing=locked \
+    find src assets -type f -exec touch {} + \
+    && touch Cargo.toml Cargo.lock \
+    && cargo fmt --check \
     && cargo clippy --locked --all-targets -- -D warnings \
     && cargo test --locked \
     && cargo build --release --locked \
