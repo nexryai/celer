@@ -47,6 +47,9 @@ layer_rule=layer_name:^celer$,animation_type_open:zoom,animation_type_close:fade
 
 If you use Flatpak, keep its exported desktop-file directories in
 `XDG_DATA_DIRS`. Use `blur=1` and `blur_layer=1` for compositor blur.
+On MangoWM 0.19.4, `blur_optimized=0` removes the dark fringe on rounded
+launcher corners at fractional display scales. This setting affects the
+entire MangoWM session.
 
 The calculator and converter can also be used without opening the launcher:
 
