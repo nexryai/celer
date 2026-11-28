@@ -8,10 +8,13 @@ FROM toolchain AS build
 COPY Cargo.toml Cargo.lock ./
 COPY src/ src/
 COPY assets/ assets/
-RUN cargo fmt --check \
+RUN --mount=type=cache,target=/root/.cargo/registry \
+    --mount=type=cache,target=/src/target \
+    cargo fmt --check \
     && cargo clippy --locked --all-targets -- -D warnings \
     && cargo test --locked \
-    && cargo build --release --locked
+    && cargo build --release --locked \
+    && install -Dm755 target/release/celer /out/celer
 
 FROM scratch AS artifact
-COPY --from=build /src/target/release/celer /celer
+COPY --from=build /out/celer /celer
