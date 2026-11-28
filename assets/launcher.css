@@ -4,16 +4,19 @@
 
 #celer-panel {
   background: rgba(23, 23, 23, 0.68);
+  background-clip: padding-box;
+  border: 1px solid rgba(89, 89, 89, 0.80);
   border-radius: 12px;
-  box-shadow: inset 0 0 0 1px rgba(163, 163, 163, 0.38);
+  box-shadow: none;
   color: #fafafa;
   font-family: "Noto Sans CJK JP", "Noto Sans", sans-serif;
   font-size: 14px;
-  padding: 12px;
+  padding: 11px;
 }
 
 #celer-search {
   background: rgba(10, 10, 10, 0.55);
+  background-clip: padding-box;
   border: 1px solid #404040;
   border-radius: 8px;
   box-shadow: none;
