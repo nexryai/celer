@@ -28,7 +28,10 @@ enum Action {
 struct Launcher {
     window: gtk::Window,
     search: gtk::SearchEntry,
+    section: gtk::Label,
     rows: gtk::ListBox,
+    action_hint: gtk::Box,
+    action_label: gtk::Label,
     apps: Vec<App>,
     actions: RefCell<Vec<Option<Action>>>,
     currency: String,
@@ -50,7 +53,7 @@ pub fn run(currency: String) -> Result<(), Box<dyn std::error::Error>> {
     window.set_decorated(false);
     window.set_resizable(false);
     window.set_app_paintable(true);
-    window.set_default_size(560, -1);
+    window.set_default_size(660, -1);
     if let Some(screen) = gtk::prelude::WidgetExt::screen(&window) {
         if let Some(visual) = screen.rgba_visual() {
             window.set_visual(Some(&visual));
@@ -84,31 +87,66 @@ pub fn run(currency: String) -> Result<(), Box<dyn std::error::Error>> {
         window.set_position(gtk::WindowPosition::Center);
     }
 
-    let panel = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let panel = gtk::Box::new(gtk::Orientation::Vertical, 0);
     panel.set_widget_name("celer-panel");
     window.add(&panel);
 
     let search = gtk::SearchEntry::new();
     search.set_widget_name("celer-search");
-    search.set_placeholder_text(Some("Search apps, calculate, or convert currency"));
+    if let Some(accessible) = search.accessible() {
+        accessible.set_name("Search apps, calculate, or convert currency");
+    }
     search.set_max_length(256);
-    panel.pack_start(&search, false, true, 0);
+    let header = gtk::Overlay::new();
+    header.add(&search);
+    let placeholder = gtk::Label::new(Some("Search…"));
+    placeholder.set_widget_name("celer-placeholder");
+    placeholder.set_halign(gtk::Align::Start);
+    placeholder.set_valign(gtk::Align::Center);
+    header.add_overlay(&placeholder);
+    header.set_overlay_pass_through(&placeholder, true);
+    let hint = placeholder.downgrade();
+    search.connect_changed(move |search| {
+        if let Some(hint) = hint.upgrade() {
+            hint.set_visible(search.text().is_empty());
+        }
+    });
+    panel.pack_start(&header, false, true, 0);
+
+    let section = result_label("Applications");
+    section.set_widget_name("celer-section");
+    panel.pack_start(&section, false, true, 0);
 
     let rows = gtk::ListBox::new();
     rows.set_widget_name("celer-results");
     rows.set_selection_mode(gtk::SelectionMode::Single);
     rows.set_activate_on_single_click(true);
     let scroll = gtk::ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
+    scroll.set_widget_name("celer-scroll");
     scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    scroll.set_min_content_height(306);
     scroll.set_max_content_height(360);
     scroll.set_propagate_natural_height(true);
     scroll.add(&rows);
     panel.pack_start(&scroll, true, true, 0);
 
+    let footer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    footer.set_widget_name("celer-footer");
+    let (close_hint, _) = key_hint("Close", "Esc");
+    footer.pack_start(&close_hint, false, false, 0);
+    let (action_hint, action_label) = key_hint("Open application", "Enter");
+    action_hint.show_all();
+    action_hint.set_no_show_all(true);
+    footer.pack_end(&action_hint, false, false, 0);
+    panel.pack_start(&footer, false, true, 0);
+
     let launcher = Rc::new(Launcher {
         window,
         search,
+        section,
         rows,
+        action_hint,
+        action_label,
         apps: apps::installed(),
         actions: RefCell::new(Vec::new()),
         currency,
@@ -183,6 +221,7 @@ impl Launcher {
         let text = self.search.text();
         match classify(&text, &self.currency) {
             Query::Apps(phrase) => {
+                self.section.set_text("Applications");
                 self.clear();
                 for app in apps::matches(&self.apps, phrase) {
                     let image = if let Some(icon) = app.info.icon() {
@@ -197,10 +236,15 @@ impl Launcher {
                 }
             }
             Query::Arithmetic(result) => {
-                self.show_result(&result, "Calculation · Enter to copy", &result);
+                self.section.set_text("Calculator");
+                self.show_result(&result, None, &result);
             }
-            Query::Invalid(message) => self.status(message),
+            Query::Invalid(message) => {
+                self.section.set_text("Input");
+                self.status(message);
+            }
             Query::Currency(request) => {
+                self.section.set_text("Currency conversion");
                 self.status("Looking up the exchange rate…");
                 let weak = Rc::downgrade(self);
                 glib::timeout_add_local_once(Duration::from_millis(220), move || {
@@ -246,7 +290,7 @@ impl Launcher {
                         let detail = converted.date.map_or(source.clone(), |date| {
                             format!("{source} · Frankfurter reference rate · {date}")
                         });
-                        launcher.show_result(&value, &detail, &value);
+                        launcher.show_result(&value, Some(&detail), &value);
                     }
                     Ok(Err(message)) => launcher.status(message),
                     Err(_) => launcher.status("Exchange lookup stopped"),
@@ -261,6 +305,7 @@ impl Launcher {
             self.rows.remove(&child);
         }
         self.actions.borrow_mut().clear();
+        self.action_hint.hide();
     }
 
     fn append(&self, title: &str, detail: Option<&str>, icon: gtk::Image, action: Option<Action>) {
@@ -282,12 +327,19 @@ impl Launcher {
         content.pack_start(&labels, true, true, 0);
         row.add(&content);
         let mut actions = self.actions.borrow_mut();
-        let first = actions.is_empty() && action.is_some();
+        let hint = match &action {
+            Some(Action::Open(_)) => Some("Open application"),
+            Some(Action::Copy(_)) => Some("Copy result"),
+            None => None,
+        };
+        let first_hint = hint.filter(|_| actions.is_empty());
         actions.push(action);
         self.rows.add(&row);
         row.show_all();
-        if first {
+        if let Some(hint) = first_hint {
             self.rows.select_row(Some(&row));
+            self.action_label.set_text(hint);
+            self.action_hint.show();
         }
     }
 
@@ -296,11 +348,11 @@ impl Launcher {
         self.append(message, None, symbol("dialog-information-symbolic"), None);
     }
 
-    fn show_result(&self, value: &str, detail: &str, clipboard: &str) {
+    fn show_result(&self, value: &str, detail: Option<&str>, clipboard: &str) {
         self.clear();
         self.append(
             value,
-            Some(detail),
+            detail,
             symbol("accessories-calculator-symbolic"),
             Some(Action::Copy(clipboard.to_owned())),
         );
@@ -345,6 +397,17 @@ impl Launcher {
             self.window.close();
         }
     }
+}
+
+fn key_hint(action: &str, key: &str) -> (gtk::Box, gtk::Label) {
+    let hint = gtk::Box::new(gtk::Orientation::Horizontal, 7);
+    let label = gtk::Label::new(Some(action));
+    let keycap = gtk::Label::new(Some(key));
+    keycap.set_valign(gtk::Align::Center);
+    keycap.style_context().add_class("celer-keycap");
+    hint.pack_start(&label, false, false, 0);
+    hint.pack_start(&keycap, false, false, 0);
+    (hint, label)
 }
 
 fn result_label(text: &str) -> gtk::Label {

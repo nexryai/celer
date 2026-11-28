@@ -3,30 +3,47 @@
 }
 
 #celer-panel {
-  background: rgba(23, 23, 23, 0.68);
+  background: rgba(18, 18, 18, 0.83);
   background-clip: padding-box;
-  border: 1px solid rgba(89, 89, 89, 0.80);
+  border: 1px solid rgba(105, 105, 105, 0.65);
   border-radius: 12px;
   box-shadow: none;
   color: #fafafa;
   font-family: "Noto Sans CJK JP", "Noto Sans", sans-serif;
   font-size: 14px;
-  padding: 11px;
 }
 
 #celer-search {
-  background: rgba(10, 10, 10, 0.55);
-  background-clip: padding-box;
-  border: 1px solid #404040;
-  border-radius: 8px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 0;
   box-shadow: none;
   caret-color: #fafafa;
   color: #fafafa;
-  padding: 9px 11px;
+  font-size: 17px;
+  min-height: 50px;
+  padding: 0 15px;
 }
 
-#celer-search image, #celer-search placeholder {
+#celer-search image, #celer-placeholder {
   color: #a3a3a3;
+}
+
+#celer-placeholder {
+  font-size: 17px;
+  margin-left: 41px;
+}
+
+#celer-section {
+  color: #bdbdbd;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 9px 15px 5px;
+}
+
+#celer-scroll {
+  padding: 0 6px 6px;
 }
 
 #celer-results {
@@ -36,16 +53,16 @@
 
 #celer-results row {
   border-radius: 6px;
-  padding: 7px 10px;
+  padding: 6px 9px;
 }
 
 #celer-results row:hover {
-  background: rgba(163, 163, 163, 0.16);
+  background: rgba(255, 255, 255, 0.07);
 }
 
 #celer-results row:selected {
-  background: #fafafa;
-  color: #0a0a0a;
+  background: rgba(255, 255, 255, 0.13);
+  color: #fafafa;
 }
 
 #celer-results .detail {
@@ -53,6 +70,21 @@
   font-size: 11px;
 }
 
-#celer-results row:selected .detail {
-  color: #525252;
+#celer-footer {
+  background: rgba(255, 255, 255, 0.025);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 0 0 11px 11px;
+  color: #c7c7c7;
+  font-size: 12px;
+  min-height: 34px;
+  padding: 0 15px;
+}
+
+#celer-footer .celer-keycap {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 5px;
+  color: #e5e5e5;
+  min-width: 18px;
+  padding: 1px 4px;
 }
