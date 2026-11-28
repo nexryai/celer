@@ -1,4 +1,5 @@
 mod apps;
+mod blur;
 mod launcher;
 
 use std::env;

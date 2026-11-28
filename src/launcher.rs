@@ -54,6 +54,7 @@ pub fn run(currency: String) -> Result<(), Box<dyn std::error::Error>> {
     window.set_resizable(false);
     window.set_app_paintable(true);
     window.set_default_size(660, -1);
+    let user_style = glib::user_config_dir().join("celer/style.css");
     if let Some(screen) = gtk::prelude::WidgetExt::screen(&window) {
         if let Some(visual) = screen.rgba_visual() {
             window.set_visual(Some(&visual));
@@ -65,7 +66,6 @@ pub fn run(currency: String) -> Result<(), Box<dyn std::error::Error>> {
             &style,
             gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
         );
-        let user_style = glib::user_config_dir().join("celer/style.css");
         if user_style.is_file() {
             let style = gtk::CssProvider::new();
             match style.load_from_file(&gio::File::for_path(&user_style)) {
@@ -83,6 +83,9 @@ pub fn run(currency: String) -> Result<(), Box<dyn std::error::Error>> {
         window.set_namespace("celer");
         window.set_layer(Layer::Overlay);
         window.set_keyboard_mode(KeyboardMode::Exclusive);
+        if env::var_os("MANGO_INSTANCE_SIGNATURE").is_some() && !user_style.is_file() {
+            crate::blur::attach(&window);
+        }
     } else {
         window.set_position(gtk::WindowPosition::Center);
     }
