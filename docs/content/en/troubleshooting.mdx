@@ -1,0 +1,9 @@
+---
+title: "Troubleshooting"
+description: "Resolve launch, search, clipboard, and currency conversion problems."
+---
+
+- **The shortcut does nothing:** Run `celer` from a terminal in the Wayland session to see errors. Make sure the compositor can find the executable and the GTK 3 and gtk-layer-shell runtime libraries are installed.
+- **Flatpak apps are missing:** Include the Flatpak desktop export directories in `XDG_DATA_DIRS` for the compositor session, then reopen Celer.
+- **A result is not copied:** Make sure `wl-copy` from wl-clipboard is installed and on the session's `PATH`.
+- **Currency conversion fails:** Check both currency codes and your connection to `api.frankfurter.dev`. [Arithmetic queries](/en/usage) work offline.

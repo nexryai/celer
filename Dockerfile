@@ -1,6 +1,9 @@
-FROM fedora:44 AS toolchain
-RUN dnf -y install cargo rustfmt clippy gcc pkgconf-pkg-config gtk3-devel gtk-layer-shell-devel \
-    && dnf clean all
+# Build against the Debian 12 glibc and GTK ABI for the published packages.
+FROM rust:1.100.1-bookworm AS toolchain
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends pkgconf libgtk-3-dev libgtk-layer-shell-dev \
+    && rm -rf /var/lib/apt/lists/* \
+    && rustup component add rustfmt clippy
 ENV CARGO_BUILD_JOBS=2
 WORKDIR /src
 
@@ -9,7 +12,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY src/ src/
 COPY assets/ assets/
 # A cached Cargo target may be newer than source timestamps preserved by COPY.
-RUN --mount=type=cache,target=/root/.cargo/registry \
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target,sharing=locked \
     find src assets -type f -exec touch {} + \
     && touch Cargo.toml Cargo.lock \

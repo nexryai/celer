@@ -1,0 +1,407 @@
+name: Publish documentation and package repositories
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Deploy to GitHub Pages (main only)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: celer-pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  docs:
+    name: Build documentation
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: docs
+    env:
+      DOCS_SITE_URL: https://nexryai.github.io
+      DOCS_BASE_PATH: /celer
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install, type-check, build, and test documentation on Alpine
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/project" -w /project/docs \
+            -e DOCS_SITE_URL -e DOCS_BASE_PATH -e CI=true \
+            node:24-alpine sh -ec '
+              apk add --no-cache git
+              git config --global --add safe.directory /project
+              corepack enable
+              corepack install --global pnpm@10.33.0
+              pnpm install --frozen-lockfile --store-dir /tmp/pnpm-store
+              pnpm types:check
+              pnpm test
+            '
+
+      - name: Upload documentation
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: celer-docs
+          path: docs/dist
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  build:
+    needs: docs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Build and test the x86-64 binary against Debian 12
+        run: |
+          docker buildx build --platform linux/amd64 --target artifact \
+            --output type=local,dest=.build .
+
+      - name: Build the packaging tools image
+        run: |
+          docker buildx build -f packaging/Containerfile --target tools \
+            --load -t celer-packaging .
+
+      - name: Build and verify the package repositories
+        shell: bash
+        env:
+          REQUIRE_SIGNING_KEY: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish) }}
+          BINHOST_GPG_PRIVATE_KEY: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish) && secrets.BINHOST_GPG_PRIVATE_KEY || '' }}
+          BINHOST_GPG_PASSPHRASE: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish) && secrets.BINHOST_GPG_PASSPHRASE || '' }}
+        run: |
+          project=$PWD
+          binary=$(realpath .build/celer)
+          site=$(realpath -m .build/site)
+          version=$(awk -F '"' '/^version[[:space:]]*=/ {print $2; exit}' "$project/Cargo.toml")
+          if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              printf 'Expected a release version (major.minor.patch), got %s\n' "$version" >&2
+              exit 1
+          fi
+          mkdir -p "$site"
+          if [[ -n $(find "$site" -mindepth 1 -print -quit) ]]; then
+              printf 'Site directory must be empty: %s\n' "$site" >&2
+              exit 1
+          fi
+
+          key_directory=$(mktemp -d)
+          trap 'rm -rf -- "$key_directory"' EXIT
+          passphrase=${BINHOST_GPG_PASSPHRASE:-}
+          if [[ $passphrase == *$'\n'* || $passphrase == *$'\r'* ]]; then
+              printf '%s\n' 'The repository signing passphrase must be a single line.' >&2
+              exit 1
+          fi
+          if [[ -n ${BINHOST_GPG_PRIVATE_KEY:-} ]]; then
+              (
+                  umask 077
+                  printf '%s\n' "$BINHOST_GPG_PRIVATE_KEY" > "$key_directory/private.asc"
+                  printf '%s\n' "$passphrase" > "$key_directory/passphrase"
+              )
+          elif [[ ${REQUIRE_SIGNING_KEY:-false} == true ]]; then
+              printf '%s\n' 'BINHOST_GPG_PRIVATE_KEY is required for publishing.' >&2
+              exit 1
+          fi
+          unset BINHOST_GPG_PRIVATE_KEY BINHOST_GPG_PASSPHRASE passphrase
+
+          import_signing_key() {
+              export GNUPGHOME="$1"
+              install -d -m700 "$GNUPGHOME"
+              (
+                  umask 077
+                  printf '%s\n' batch 'pinentry-mode loopback' > "$GNUPGHOME/gpg.conf"
+                  if [[ -s /keys/passphrase ]]; then
+                      install -m600 /keys/passphrase "$GNUPGHOME/passphrase"
+                      printf 'passphrase-file %s\n' "$GNUPGHOME/passphrase" >> "$GNUPGHOME/gpg.conf"
+                  fi
+              )
+              gpg --import /keys/private.asc
+              local -a keys
+              mapfile -t keys < <(gpg --with-colons --list-secret-keys |
+                  awk -F: '$1 == "sec" { primary = 1 } $1 == "fpr" && primary { print $10; primary = 0 }')
+              if [[ ${#keys[@]} != 1 ]]; then
+                  printf '%s\n' 'Expected one repository signing key.' >&2
+                  return 1
+              fi
+              export fingerprint=${keys[0]}
+          }
+
+          tools=celer-packaging
+          if [[ ! -s $key_directory/private.asc ]]; then
+              docker run --rm --network=none -v "$key_directory:/keys" "$tools" bash -euo pipefail -c '
+                  home=$(mktemp -d)
+                  gpg --homedir "$home" --batch --pinentry-mode loopback --passphrase "" \
+                      --quick-generate-key "Celer CI <ci@example.invalid>" rsa2048 sign 1d
+                  umask 077
+                  gpg --homedir "$home" --batch --armor --export-secret-keys > /keys/private.asc
+                  gpgconf --homedir "$home" --kill all
+              '
+          fi
+
+          docker run --rm --network=none \
+              -v "$project:/project:ro" -v "$binary:/payload/celer:ro" \
+              -v "$site:/site" -v "$key_directory:/keys:ro" \
+              "$tools" bash -euo pipefail -c "$(
+              declare -f import_signing_key
+              cat <<'SITE'
+          name=celer
+          version=$1
+          site=/site
+          binary=/payload/$name
+          project_url=https://github.com/nexryai/celer
+          description='Wayland application launcher, calculator, and currency converter'
+          work=$(mktemp -d)
+          trap 'if [[ -n ${GNUPGHOME:-} ]]; then gpgconf --kill all; fi; rm -rf -- "$work"' EXIT
+
+          mkdir -p "$site"/{downloads,apt,dnf,pacman/x86_64}
+          touch "$site/.nojekyll"
+
+          archive="$name-$version-linux-x86_64.tar.gz"
+          install -Dm755 "$binary" "$work/payload/$name"
+          install -m644 /project/LICENSE "$work/payload/LICENSE"
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+              -C "$work/payload" -cf - "$name" LICENSE | gzip -n > "$site/downloads/$archive"
+          (
+              cd "$site/downloads"
+              sha256sum "$archive" > SHA256SUMS
+          )
+
+          deb="$site/apt/${name}_${version}-1_amd64.deb"
+          install -Dm755 "$binary" "$work/deb/usr/bin/$name"
+          install -Dm644 /project/LICENSE "$work/deb/usr/share/doc/$name/copyright"
+          mkdir "$work/deb/DEBIAN"
+          cat > "$work/deb/DEBIAN/control" <<CONTROL
+          Package: $name
+          Version: $version-1
+          Architecture: amd64
+          Maintainer: nexryai <nexryai@users.noreply.github.com>
+          Section: x11
+          Priority: optional
+          Depends: libc6 (>= 2.36), libgcc-s1, libgtk-3-0t64 | libgtk-3-0, libgtk-layer-shell0 (>= 0.6.0), wl-clipboard
+          Homepage: $project_url
+          Description: $description
+           Search installed applications, evaluate arithmetic locally, and convert
+           currencies using Frankfurter reference rates.
+          CONTROL
+          dpkg-deb --root-owner-group --build "$work/deb" "$deb"
+          dpkg-deb -x "$deb" "$work/check-deb"
+          cmp "$binary" "$work/check-deb/usr/bin/$name"
+
+          rpmbuild --define "_topdir $work/rpmbuild" --define "_sourcedir $work/payload" \
+              --define "_rpmdir $site/dnf" --define "package_version $version" \
+              -bb "/project/packaging/$name.spec"
+          rpm="$site/dnf/x86_64/$name-$version-1.x86_64.rpm"
+          rpm2cpio "$rpm" | bsdtar -xOf - "./usr/bin/$name" | cmp "$binary" -
+
+          arch="$site/pacman/x86_64/$name-$version-1-x86_64.pkg.tar.zst"
+          install -Dm755 "$binary" "$work/arch/usr/bin/$name"
+          install -Dm644 /project/LICENSE "$work/arch/usr/share/licenses/$name/LICENSE"
+          cat > "$work/arch/.PKGINFO" <<PKGINFO
+          pkgname = $name
+          pkgbase = $name
+          pkgver = $version-1
+          pkgdesc = $description
+          url = $project_url
+          builddate = $(date +%s)
+          packager = nexryai
+          size = $(stat -c %s "$binary")
+          arch = x86_64
+          license = MIT
+          depend = glibc
+          depend = gcc-libs
+          depend = gtk3
+          depend = gtk-layer-shell
+          depend = wl-clipboard
+          PKGINFO
+          bsdtar --format=mtree --options='!all,type,uid,gid,mode,time,size,sha256,link' \
+              --uid 0 --gid 0 -czf "$work/arch/.MTREE" -C "$work/arch" .PKGINFO usr
+          tar --zstd --owner=0 --group=0 -C "$work/arch" -cf "$arch" .PKGINFO .MTREE usr
+          mkdir "$work/pacman-db"
+          pacman --config /dev/null --dbpath "$work/pacman-db" -Qip "$arch"
+          bsdtar -xOf "$arch" "usr/bin/$name" | cmp "$binary" -
+
+          import_signing_key "$work/gnupg"
+          gpg --output "$site/signing-key.gpg" --export "$fingerprint"
+          gpg --armor --output "$site/signing-key.asc" --export "$fingerprint"
+          printf '%s\n' "$fingerprint" > "$site/signing-key-fingerprint.txt"
+          (
+              cd "$site/downloads"
+              gpg --local-user "$fingerprint" --armor --detach-sign SHA256SUMS
+              gpgv --keyring "$site/signing-key.gpg" SHA256SUMS.asc SHA256SUMS
+              sha256sum --check SHA256SUMS
+          )
+          (
+              cd "$site/apt"
+              apt-ftparchive packages . > Packages
+              gzip -nk Packages
+              apt-ftparchive -o APT::FTPArchive::Release::Origin=nexryai \
+                  -o APT::FTPArchive::Release::Architectures=amd64 release . > "$work/Release"
+              mv "$work/Release" Release
+              gpg --local-user "$fingerprint" --output InRelease --clearsign Release
+              gpg --local-user "$fingerprint" --armor --output Release.gpg --detach-sign Release
+              gpgv --keyring "$site/signing-key.gpg" InRelease
+              gpgv --keyring "$site/signing-key.gpg" Release.gpg Release
+          )
+
+          mkdir "$work/rpmdb"
+          rpm --dbpath "$work/rpmdb" --import "$site/signing-key.asc"
+          rpmsign --define "_gpg_name $fingerprint" --define "_gpg_path $GNUPGHOME" \
+              --define '__gpg /usr/bin/gpg' --define '_gpg_digest_algo sha256' --addsign "$rpm"
+          rpmkeys --dbpath "$work/rpmdb" --checksig "$rpm" | grep -F 'signatures OK'
+          createrepo_c "$site/dnf"
+          index="$site/dnf/repodata/repomd.xml"
+          gpg --local-user "$fingerprint" --armor --detach-sign "$index"
+          gpgv --keyring "$site/signing-key.gpg" "$index.asc" "$index"
+          (
+              cd "$site/pacman/x86_64"
+              package=${arch##*/}
+              gpg --local-user "$fingerprint" --detach-sign "$package"
+              gpgv --keyring "$site/signing-key.gpg" "$package.sig" "$package"
+              repo-add "$name.db.tar.gz" "$package"
+              for index in "$name.db" "$name.files"; do
+                  unlink "$index"
+                  mv "$index.tar.gz" "$index"
+                  gpg --local-user "$fingerprint" --detach-sign "$index"
+                  gpgv --keyring "$site/signing-key.gpg" "$index.sig" "$index"
+              done
+          )
+          SITE
+          )" -- "$version"
+
+          for flavor in multilib llvm; do
+              stage3=amd64-systemd-20261116
+              if [[ $flavor == llvm ]]; then stage3=amd64-llvm-systemd-20261116; fi
+              image="celer-gentoo:$flavor"
+              docker buildx build --build-arg "GENTOO_STAGE3=$stage3" \
+                  -f "$project/packaging/gentoo/Containerfile" --load -t "$image" "$project/packaging/gentoo"
+              docker run --rm --network=none \
+                  -v "$project:/project:ro" -v "$site:/site" -v "$key_directory:/keys:ro" \
+                  "$image" bash -euo pipefail -c "$(
+                  declare -f import_signing_key
+                  cat <<'GENTOO'
+          version=$1
+          flavor=$2
+          name=celer
+          category=gui-apps
+          cpv="$category/$name-$version"
+          atom="=$cpv::$name"
+          host="/site/gentoo/amd64/23.0/$flavor/systemd"
+          overlay="/var/db/repos/$name"
+          profile=default/linux/amd64/23.0
+          if [[ $flavor == llvm ]]; then profile+=/llvm; fi
+          profile+=/systemd
+          [[ $(readlink -f /etc/portage/make.profile) == "/var/db/repos/gentoo/profiles/$profile" ]]
+
+          work=$(mktemp -d)
+          server=
+          cleanup() {
+              if [[ -n $server ]]; then kill "$server" 2>/dev/null || :; fi
+              if [[ -n ${GNUPGHOME:-} ]]; then gpgconf --kill all; fi
+              rm -rf -- "$work"
+          }
+          trap cleanup EXIT
+          chmod 755 "$work"
+          import_signing_key "$work/gnupg"
+          [[ $fingerprint == "$(< /site/signing-key-fingerprint.txt)" ]]
+
+          mkdir -p /run/lock /etc/portage/{repos.conf,package.accept_keywords,binrepos.conf}
+          printf '[%s]\nlocation = %s\nauto-sync = no\n' "$name" "$overlay" > "/etc/portage/repos.conf/$name.conf"
+          printf '%s ~amd64\n' "$atom" > "/etc/portage/package.accept_keywords/$name"
+          mkdir -p "$overlay"/{metadata,profiles,"$category/$name"} "$host" "$work/distfiles"
+          printf '%s\n' "$name" > "$overlay/profiles/repo_name"
+          printf '%s\n' "$category" > "$overlay/profiles/categories"
+          printf '%s\n' 'masters = gentoo' 'thin-manifests = true' 'sign-manifests = false' > "$overlay/metadata/layout.conf"
+          ebuild="$overlay/$category/$name/$name-$version.ebuild"
+          install -m644 "/project/packaging/gentoo/$name.ebuild" "$ebuild"
+          archive="/site/downloads/$name-$version-linux-x86_64.tar.gz"
+          install -m644 "$archive" "$work/distfiles/${archive##*/}"
+
+          export DISTDIR="$work/distfiles" PKGDIR="$host" BINPKG_FORMAT=gpkg
+          export FEATURES='-getbinpkg -binpkg-signing -binpkg-request-signature -ipc-sandbox -network-sandbox -pid-sandbox'
+          ebuild "$ebuild" manifest
+          emerge --jobs=1 --nodeps --buildpkgonly "$atom"
+          tar --owner=0 --group=0 -czf "$host/overlay.tar.gz" -C "$overlay" .
+
+          mkdir -m700 "$work/verify"
+          gpg --homedir "$work/verify" --batch --import /site/signing-key.asc
+          printf '%s:6:\n' "$fingerprint" | gpg --homedir "$work/verify" --batch --import-ownertrust
+          gpg --homedir "$work/verify" --batch --check-trustdb
+          chmod -R a+rX "$work/verify"
+          export BINPKG_GPG_SIGNING_GPG_HOME="$GNUPGHOME" BINPKG_GPG_SIGNING_KEY="$fingerprint"
+          export BINPKG_GPG_VERIFY_GPG_HOME="$work/verify"
+          export FEATURES='binpkg-request-signature compress-index -ipc-sandbox -network-sandbox -pid-sandbox'
+          shopt -s nullglob
+          packages=("$host/$category/$name/"*.gpkg.tar)
+          [[ ${#packages[@]} == 1 ]]
+          gpkg-sign --allow-unsigned "${packages[0]}"
+          rm -f -- "$host/Packages" "$host/Packages.gz"
+          emaint binhost --fix
+          emaint binhost --check
+          grep -Fx "CPV: $cpv" "$host/Packages"
+          grep -Fx "REPO: $name" "$host/Packages"
+          (
+              cd "$host"
+              sha256sum Packages Packages.gz overlay.tar.gz "${packages[0]#"$host"/}" > SHA256SUMS
+              gpg --local-user "$fingerprint" --armor --detach-sign SHA256SUMS
+              gpgv --keyring /site/signing-key.gpg SHA256SUMS.asc SHA256SUMS
+              sha256sum --check SHA256SUMS
+          )
+
+          printf '[%s]\npriority = 9999\nsync-uri = http://127.0.0.1:8000/%s/\nverify-signature = true\n' \
+              "$name" "${host#/site/}" > "/etc/portage/binrepos.conf/$name.conf"
+          rm -f /etc/portage/binrepos.conf/gentoo.conf
+          export PKGDIR="$work/install-packages"
+          python3 -m http.server --bind 127.0.0.1 --directory /site > "$work/http.log" 2>&1 &
+          server=$!
+          for attempt in {1..20}; do
+              if python3 -c 'from urllib.request import urlopen; urlopen("http://127.0.0.1:8000/", timeout=1).close()' 2>/dev/null; then
+                  break
+              fi
+              sleep 1
+          done
+          emerge --getbinpkgonly --nodeps --oneshot "$atom"
+          tar -xOzf "$archive" "$name" | cmp - "/usr/bin/$name"
+          chmod -R a+rX "$host"
+          GENTOO
+              )" -- "$version" "$flavor"
+          done
+
+      - name: Merge the documentation and package repositories
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: celer-docs
+          path: .build/site
+
+      - name: Upload the site for GitHub Pages
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish)
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        with:
+          path: .build/site
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy the site and repositories
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5

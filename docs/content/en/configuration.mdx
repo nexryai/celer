@@ -1,0 +1,35 @@
+---
+title: "Configuration"
+description: "Set a keyboard shortcut, choose a currency, and customize the GTK theme."
+---
+
+## Keyboard shortcuts
+
+In Sway, set this binding in `~/.config/sway/config`, replacing any existing `$mod+d` binding, and reload Sway:
+
+```ini
+bindsym $mod+d exec celer
+```
+
+In MangoWM, add these lines to your configuration and reload it:
+
+```ini
+bindn=SUPER,space,spawn_shell,exec celer
+layer_rule=layer_name:^celer$,animation_type_open:zoom,animation_type_close:fade
+```
+
+If the compositor cannot find `celer`, replace it in the binding with the full path to the executable.
+
+## Default currency
+
+`CELER_CURRENCY` sets the default target currency for queries such as `1usd`. It defaults to `JPY`. Set the variable in the compositor's environment or in the command that starts Celer:
+
+```sh
+CELER_CURRENCY=EUR celer
+```
+
+## Appearance
+
+Add GTK CSS overrides to `~/.config/celer/style.css` (or `$XDG_CONFIG_HOME/celer/style.css`). The [default stylesheet](https://github.com/nexryai/celer/blob/main/assets/launcher.css) lists the available selectors. Restart Celer after editing the file.
+
+On MangoWM, use `blur=1` and `blur_layer=1` to enable layer blur. Celer's built-in blur mask is used when the custom stylesheet is absent. On MangoWM 0.19.4, `blur_optimized=0` can remove dark fringes at fractional scales. That setting affects the entire MangoWM session.

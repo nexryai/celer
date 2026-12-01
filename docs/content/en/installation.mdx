@@ -1,0 +1,136 @@
+---
+title: "Installation"
+description: "Install with APT, DNF, pacman, Portage, or the standalone archive."
+---
+
+The packages are for x86-64 Linux and target the Debian 12 glibc ABI (glibc 2.36 or later). Celer uses GTK 3, gtk-layer-shell 0.6 or later, and `wl-copy` from wl-clipboard.
+
+## Repository signing key
+
+Download the key and compare its full fingerprint with the maintainer's fingerprint from a trusted channel before installing it. The [published fingerprint](https://nexryai.github.io/celer/signing-key-fingerprint.txt) is available for reference. Run the commands below in the same shell.
+
+```sh
+site=https://nexryai.github.io/celer
+curl -fsSLO "$site/signing-key.asc"
+gpg --show-keys --fingerprint signing-key.asc
+```
+
+## Debian and Ubuntu · APT
+
+```sh
+sudo install -Dm644 signing-key.asc /etc/apt/keyrings/celer.asc
+echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/celer.asc] $site/apt/ /" |
+  sudo tee /etc/apt/sources.list.d/celer.list
+sudo apt update
+sudo apt install celer
+```
+
+## Fedora · DNF
+
+```sh
+sudo install -Dm644 signing-key.asc /etc/pki/rpm-gpg/RPM-GPG-KEY-celer
+```
+
+Save this as `/etc/yum.repos.d/celer.repo`:
+
+```ini
+[celer]
+name=Celer
+baseurl=https://nexryai.github.io/celer/dnf/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-celer
+```
+
+```sh
+sudo dnf install celer
+```
+
+## Arch Linux · pacman
+
+Replace `<fingerprint>` with the full verified fingerprint, without spaces.
+
+```sh
+sudo pacman-key --add signing-key.asc
+sudo pacman-key --lsign-key '<fingerprint>'
+```
+
+Add the repository to `/etc/pacman.conf`:
+
+```ini
+[celer]
+SigLevel = Required
+Server = https://nexryai.github.io/celer/pacman/$arch
+```
+
+```sh
+sudo pacman -Syu celer/celer
+```
+
+## Gentoo · Portage
+
+Check your profile with `eselect profile show`. The binhost supports amd64 23.0 systemd and amd64 23.0 LLVM/systemd. For LLVM, replace `multilib` with `llvm` in both URLs below.
+
+Download and verify the overlay in a fresh directory containing the verified `signing-key.asc`:
+
+```sh
+repo="$site/gentoo/amd64/23.0/multilib/systemd"
+curl -fsSLO "$repo/overlay.tar.gz"
+curl -fsSLO "$repo/SHA256SUMS"
+curl -fsSLO "$repo/SHA256SUMS.asc"
+gpg --dearmor --output "$PWD/celer.gpg" signing-key.asc
+gpgv --keyring "$PWD/celer.gpg" SHA256SUMS.asc SHA256SUMS &&
+  grep '  overlay\.tar\.gz$' SHA256SUMS | sha256sum --check -
+```
+
+After verification succeeds, unpack into a fresh overlay directory and import the key. Replace `<fingerprint>` with the full verified fingerprint, without spaces.
+
+```sh
+sudo install -d /var/db/repos/celer
+sudo tar -xzf overlay.tar.gz -C /var/db/repos/celer
+sudo getuto
+sudo gpg --homedir /etc/portage/gnupg --batch --import signing-key.asc
+printf '%s:6:\n' '<fingerprint>' |
+  sudo gpg --homedir /etc/portage/gnupg --batch --import-ownertrust
+```
+
+Add the overlay to `/etc/portage/repos.conf` and the binhost to `/etc/portage/binrepos.conf`. If either path is a directory, put its entry in `celer.conf`.
+
+```ini
+# repos.conf
+[celer]
+location = /var/db/repos/celer
+auto-sync = no
+```
+
+```ini
+# binrepos.conf
+[celer]
+priority = 9999
+sync-uri = https://nexryai.github.io/celer/gentoo/amd64/23.0/multilib/systemd/
+verify-signature = true
+```
+
+Add `gui-apps/celer::celer ~amd64` to `/etc/portage/package.accept_keywords` (or a file inside that directory). Install any missing dependencies from your regular Gentoo sources or binhost. When updating to a new Celer version, refresh the overlay using the same verification steps.
+
+```sh
+sudo emerge --ask --getbinpkgonly gui-apps/celer::celer
+```
+
+## Standalone archive
+
+In a fresh directory containing the verified `signing-key.asc`, fetch the signed list of checksums. Download and extract the archive only after verifying its checksum.
+
+```sh
+curl -fsSLO "$site/downloads/SHA256SUMS"
+curl -fsSLO "$site/downloads/SHA256SUMS.asc"
+gpg --dearmor --output "$PWD/celer.gpg" signing-key.asc
+if gpgv --keyring "$PWD/celer.gpg" SHA256SUMS.asc SHA256SUMS; then
+  archive=$(awk 'NR == 1 {print $2}' SHA256SUMS)
+  curl -fsSLO "$site/downloads/$archive" &&
+    sha256sum --check SHA256SUMS &&
+    tar -xzf "$archive" &&
+    install -Dm755 celer "$HOME/.local/bin/celer"
+fi
+```

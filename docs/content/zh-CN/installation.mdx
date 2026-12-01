@@ -1,0 +1,136 @@
+---
+title: "安装"
+description: "通过 APT、DNF、pacman、Portage 或独立压缩包安装。"
+---
+
+软件包适用于 x86-64 Linux，使用 Debian 12 的 glibc ABI（glibc 2.36 或更新版本）。Celer 使用 GTK 3、gtk-layer-shell 0.6 或更新版本，以及 wl-clipboard 提供的 `wl-copy`。
+
+## 仓库签名密钥
+
+下载并查看公钥的完整指纹，导入前请通过可信渠道向维护者核对。也可以查看[已发布的指纹](https://nexryai.github.io/celer/signing-key-fingerprint.txt)作为参考。请在同一个 shell 中运行以下命令。
+
+```sh
+site=https://nexryai.github.io/celer
+curl -fsSLO "$site/signing-key.asc"
+gpg --show-keys --fingerprint signing-key.asc
+```
+
+## Debian 和 Ubuntu · APT
+
+```sh
+sudo install -Dm644 signing-key.asc /etc/apt/keyrings/celer.asc
+echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/celer.asc] $site/apt/ /" |
+  sudo tee /etc/apt/sources.list.d/celer.list
+sudo apt update
+sudo apt install celer
+```
+
+## Fedora · DNF
+
+```sh
+sudo install -Dm644 signing-key.asc /etc/pki/rpm-gpg/RPM-GPG-KEY-celer
+```
+
+将以下内容保存到 `/etc/yum.repos.d/celer.repo`：
+
+```ini
+[celer]
+name=Celer
+baseurl=https://nexryai.github.io/celer/dnf/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-celer
+```
+
+```sh
+sudo dnf install celer
+```
+
+## Arch Linux · pacman
+
+将 `<fingerprint>` 替换成已验证的完整指纹，不带空格。
+
+```sh
+sudo pacman-key --add signing-key.asc
+sudo pacman-key --lsign-key '<fingerprint>'
+```
+
+将仓库添加到 `/etc/pacman.conf`：
+
+```ini
+[celer]
+SigLevel = Required
+Server = https://nexryai.github.io/celer/pacman/$arch
+```
+
+```sh
+sudo pacman -Syu celer/celer
+```
+
+## Gentoo · Portage
+
+通过 `eselect profile show` 检查配置。二进制仓库支持 amd64 23.0 systemd 和 amd64 23.0 LLVM/systemd。使用 LLVM 时，将以下两个 URL 中的 `multilib` 替换为 `llvm`。
+
+在含有已验证的 `signing-key.asc` 的新目录中，下载并验证 overlay：
+
+```sh
+repo="$site/gentoo/amd64/23.0/multilib/systemd"
+curl -fsSLO "$repo/overlay.tar.gz"
+curl -fsSLO "$repo/SHA256SUMS"
+curl -fsSLO "$repo/SHA256SUMS.asc"
+gpg --dearmor --output "$PWD/celer.gpg" signing-key.asc
+gpgv --keyring "$PWD/celer.gpg" SHA256SUMS.asc SHA256SUMS &&
+  grep '  overlay\.tar\.gz$' SHA256SUMS | sha256sum --check -
+```
+
+验证成功后，将 overlay 解包到新目录并导入公钥。将 `<fingerprint>` 替换成已验证的完整指纹，不带空格。
+
+```sh
+sudo install -d /var/db/repos/celer
+sudo tar -xzf overlay.tar.gz -C /var/db/repos/celer
+sudo getuto
+sudo gpg --homedir /etc/portage/gnupg --batch --import signing-key.asc
+printf '%s:6:\n' '<fingerprint>' |
+  sudo gpg --homedir /etc/portage/gnupg --batch --import-ownertrust
+```
+
+将 overlay 添加到 `/etc/portage/repos.conf`，将二进制仓库添加到 `/etc/portage/binrepos.conf`。对应路径为目录时，请将配置写入其中的 `celer.conf`。
+
+```ini
+# repos.conf
+[celer]
+location = /var/db/repos/celer
+auto-sync = no
+```
+
+```ini
+# binrepos.conf
+[celer]
+priority = 9999
+sync-uri = https://nexryai.github.io/celer/gentoo/amd64/23.0/multilib/systemd/
+verify-signature = true
+```
+
+将 `gui-apps/celer::celer ~amd64` 添加到 `/etc/portage/package.accept_keywords`（如果它是目录，则写入目录中的一个文件）。从常用的 Gentoo 源或二进制仓库安装缺少的依赖。升级 Celer 时，请用同样的验证步骤更新 overlay。
+
+```sh
+sudo emerge --ask --getbinpkgonly gui-apps/celer::celer
+```
+
+## 独立压缩包
+
+在含有已验证的 `signing-key.asc` 的新目录中，获取带签名的校验和列表。校验成功后再解包。
+
+```sh
+curl -fsSLO "$site/downloads/SHA256SUMS"
+curl -fsSLO "$site/downloads/SHA256SUMS.asc"
+gpg --dearmor --output "$PWD/celer.gpg" signing-key.asc
+if gpgv --keyring "$PWD/celer.gpg" SHA256SUMS.asc SHA256SUMS; then
+  archive=$(awk 'NR == 1 {print $2}' SHA256SUMS)
+  curl -fsSLO "$site/downloads/$archive" &&
+    sha256sum --check SHA256SUMS &&
+    tar -xzf "$archive" &&
+    install -Dm755 celer "$HOME/.local/bin/celer"
+fi
+```

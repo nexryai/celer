@@ -1,0 +1,23 @@
+---
+title: "Usage"
+description: "Launch apps, calculate, and convert currencies."
+---
+
+Run `celer` and start typing:
+
+| Query | Result |
+| --- | --- |
+| An application name | Matching installed applications |
+| `1+1` | Arithmetic evaluated locally |
+| `(2+3)^2` | Arithmetic with parentheses and powers |
+| `1usd` | USD converted to the default target, JPY |
+| `42 EUR to USD` | EUR converted to an explicit target, USD |
+
+Use ↑ and ↓ to select a result. Press Enter or click a result to launch an app or copy a numeric value. Press Escape to close. Currency results show the date of the rate used.
+
+To calculate or convert without opening the launcher:
+
+```sh
+celer --query '(2+3)^2'
+celer --query '42 EUR to USD'
+```

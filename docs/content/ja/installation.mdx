@@ -1,0 +1,136 @@
+---
+title: "インストール"
+description: "APT、DNF、pacman、Portage、またはアーカイブからインストールする。"
+---
+
+パッケージは x86-64 Linux 向けで、Debian 12 の glibc ABI（glibc 2.36 以降）を対象としています。Celer は GTK 3、gtk-layer-shell 0.6 以降、wl-clipboard の `wl-copy` を使います。
+
+## リポジトリの署名鍵
+
+公開鍵をダウンロードし、信頼できる経路でメンテナーから得たフィンガープリントと照合してから登録してください。[公開フィンガープリント](https://nexryai.github.io/celer/signing-key-fingerprint.txt)も参照できます。以下のコマンドは同じシェルで実行します。
+
+```sh
+site=https://nexryai.github.io/celer
+curl -fsSLO "$site/signing-key.asc"
+gpg --show-keys --fingerprint signing-key.asc
+```
+
+## Debian・Ubuntu · APT
+
+```sh
+sudo install -Dm644 signing-key.asc /etc/apt/keyrings/celer.asc
+echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/celer.asc] $site/apt/ /" |
+  sudo tee /etc/apt/sources.list.d/celer.list
+sudo apt update
+sudo apt install celer
+```
+
+## Fedora · DNF
+
+```sh
+sudo install -Dm644 signing-key.asc /etc/pki/rpm-gpg/RPM-GPG-KEY-celer
+```
+
+次の内容を `/etc/yum.repos.d/celer.repo` に保存します。
+
+```ini
+[celer]
+name=Celer
+baseurl=https://nexryai.github.io/celer/dnf/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-celer
+```
+
+```sh
+sudo dnf install celer
+```
+
+## Arch Linux · pacman
+
+`<fingerprint>` を確認済みのフィンガープリント（空白なし）に置き換えます。
+
+```sh
+sudo pacman-key --add signing-key.asc
+sudo pacman-key --lsign-key '<fingerprint>'
+```
+
+`/etc/pacman.conf` にリポジトリを追加します。
+
+```ini
+[celer]
+SigLevel = Required
+Server = https://nexryai.github.io/celer/pacman/$arch
+```
+
+```sh
+sudo pacman -Syu celer/celer
+```
+
+## Gentoo · Portage
+
+`eselect profile show` でプロファイルを確認します。binhost は amd64 23.0 systemd と amd64 23.0 LLVM/systemd に対応します。LLVM の場合、以下の 2 つの URL で `multilib` を `llvm` に置き換えてください。
+
+確認済みの `signing-key.asc` を置いた新しいディレクトリでオーバーレイを取得し、検証します。
+
+```sh
+repo="$site/gentoo/amd64/23.0/multilib/systemd"
+curl -fsSLO "$repo/overlay.tar.gz"
+curl -fsSLO "$repo/SHA256SUMS"
+curl -fsSLO "$repo/SHA256SUMS.asc"
+gpg --dearmor --output "$PWD/celer.gpg" signing-key.asc
+gpgv --keyring "$PWD/celer.gpg" SHA256SUMS.asc SHA256SUMS &&
+  grep '  overlay\.tar\.gz$' SHA256SUMS | sha256sum --check -
+```
+
+検証に成功したら、新しいオーバーレイディレクトリに展開し、署名鍵を登録します。`<fingerprint>` を確認済みのフィンガープリント（空白なし）に置き換えます。
+
+```sh
+sudo install -d /var/db/repos/celer
+sudo tar -xzf overlay.tar.gz -C /var/db/repos/celer
+sudo getuto
+sudo gpg --homedir /etc/portage/gnupg --batch --import signing-key.asc
+printf '%s:6:\n' '<fingerprint>' |
+  sudo gpg --homedir /etc/portage/gnupg --batch --import-ownertrust
+```
+
+オーバーレイを `/etc/portage/repos.conf` に、binhost を `/etc/portage/binrepos.conf` に追加します。パスがディレクトリの場合は、その中の `celer.conf` に記述します。
+
+```ini
+# repos.conf
+[celer]
+location = /var/db/repos/celer
+auto-sync = no
+```
+
+```ini
+# binrepos.conf
+[celer]
+priority = 9999
+sync-uri = https://nexryai.github.io/celer/gentoo/amd64/23.0/multilib/systemd/
+verify-signature = true
+```
+
+`/etc/portage/package.accept_keywords`（ディレクトリの場合はその中のファイル）に `gui-apps/celer::celer ~amd64` を追加します。不足する依存パッケージは通常の Gentoo リポジトリや binhost からインストールしてください。Celer の新バージョンへ更新するときは、同じ手順でオーバーレイを検証し、更新します。
+
+```sh
+sudo emerge --ask --getbinpkgonly gui-apps/celer::celer
+```
+
+## アーカイブからインストール
+
+確認済みの `signing-key.asc` を置いた新しいディレクトリで、署名付きのチェックサム一覧を取得します。チェックサムの検証に成功してからアーカイブを展開します。
+
+```sh
+curl -fsSLO "$site/downloads/SHA256SUMS"
+curl -fsSLO "$site/downloads/SHA256SUMS.asc"
+gpg --dearmor --output "$PWD/celer.gpg" signing-key.asc
+if gpgv --keyring "$PWD/celer.gpg" SHA256SUMS.asc SHA256SUMS; then
+  archive=$(awk 'NR == 1 {print $2}' SHA256SUMS)
+  curl -fsSLO "$site/downloads/$archive" &&
+    sha256sum --check SHA256SUMS &&
+    tar -xzf "$archive" &&
+    install -Dm755 celer "$HOME/.local/bin/celer"
+fi
+```

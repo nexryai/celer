@@ -1,0 +1,9 @@
+---
+title: "故障排除"
+description: "解决启动、应用搜索、剪贴板和货币换算问题。"
+---
+
+- **快捷键无响应：** 在 Wayland 会话的终端中运行 `celer` 查看报错。确认合成器能找到可执行文件，并已安装 GTK 3 和 gtk-layer-shell 运行库。
+- **找不到 Flatpak 应用：** 将 Flatpak 导出桌面文件的目录加入合成器会话的 `XDG_DATA_DIRS`，然后重新打开 Celer。
+- **无法复制结果：** 确认已安装 wl-clipboard，并且会话的 `PATH` 中可以找到 `wl-copy`。
+- **货币换算失败：** 检查货币代码以及能否连接 `api.frankfurter.dev`。[算术查询](/zh-CN/usage)可以离线使用。

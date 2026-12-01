@@ -1,0 +1,35 @@
+---
+title: "配置"
+description: "设置键盘快捷键、默认货币和 GTK 主题。"
+---
+
+## 键盘快捷键
+
+在 Sway 中，将下面这行写入 `~/.config/sway/config`，然后重新加载配置。如果已有 `$mod+d` 绑定，请替换它：
+
+```ini
+bindsym $mod+d exec celer
+```
+
+在 MangoWM 中，将下面几行加入配置文件，然后重新加载：
+
+```ini
+bindn=SUPER,space,spawn_shell,exec celer
+layer_rule=layer_name:^celer$,animation_type_open:zoom,animation_type_close:fade
+```
+
+如果合成器找不到 `celer`，请在快捷键命令中填写可执行文件的绝对路径。
+
+## 默认货币
+
+`CELER_CURRENCY` 控制 `1usd` 等查询的默认目标货币，默认为 `JPY`。可以在合成器的环境变量或 Celer 启动命令中设置：
+
+```sh
+CELER_CURRENCY=EUR celer
+```
+
+## 外观
+
+可将 GTK CSS 覆盖写入 `~/.config/celer/style.css`（或 `$XDG_CONFIG_HOME/celer/style.css`）。选择器见[默认样式表](https://github.com/nexryai/celer/blob/main/assets/launcher.css)。编辑后重新启动 Celer。
+
+在 MangoWM 中，使用 `blur=1` 和 `blur_layer=1` 启用图层模糊。没有自定义样式表时，Celer 会使用内置的模糊遮罩。在 MangoWM 0.19.4 中，`blur_optimized=0` 可以消除分数缩放时圆角上的暗边。该设置会影响整个 MangoWM 会话。

@@ -1,0 +1,35 @@
+---
+title: "設定"
+description: "キーボードショートカット、既定の通貨、GTK テーマを設定する。"
+---
+
+## キーボードショートカット
+
+Sway では `~/.config/sway/config` に次の行を記述し、設定を再読み込みします。既存の `$mod+d` の割り当てがある場合は置き換えます。
+
+```ini
+bindsym $mod+d exec celer
+```
+
+MangoWM では設定ファイルに次の行を追加し、設定を再読み込みします。
+
+```ini
+bindn=SUPER,space,spawn_shell,exec celer
+layer_rule=layer_name:^celer$,animation_type_open:zoom,animation_type_close:fade
+```
+
+コンポジタが `celer` を見つけられない場合は、ショートカットのコマンドに実行ファイルの絶対パスを指定します。
+
+## 既定の通貨
+
+`CELER_CURRENCY` は `1usd` などの入力で使う換算先を指定します。既定値は `JPY` です。コンポジタの環境変数に設定するか、Celer の起動コマンドで指定します。
+
+```sh
+CELER_CURRENCY=EUR celer
+```
+
+## 外観
+
+GTK CSS の上書きは `~/.config/celer/style.css`（または `$XDG_CONFIG_HOME/celer/style.css`）に記述します。セレクタは[既定のスタイルシート](https://github.com/nexryai/celer/blob/main/assets/launcher.css)を参照してください。編集後に Celer を再起動します。
+
+MangoWM でレイヤーのぼかしを有効にするには `blur=1` と `blur_layer=1` を設定します。カスタムスタイルシートがない場合は、Celer 内蔵のぼかしマスクが使われます。MangoWM 0.19.4 では、小数スケールで角に暗い縁が出る場合に `blur_optimized=0` が有効です。この設定はセッション全体に適用されます。
