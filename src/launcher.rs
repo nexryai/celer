@@ -13,7 +13,7 @@ use celer::query::{Query, classify};
 use futures_channel::oneshot;
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
-use gtk_layer_shell::{KeyboardMode, Layer, LayerShell};
+use gtk_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 
 use crate::apps::{self, App};
 
@@ -40,7 +40,12 @@ struct Launcher {
     worker: RefCell<Option<mpsc::Sender<RateRequest>>>,
 }
 
-pub fn run(currency: String) -> Result<(), Box<dyn std::error::Error>> {
+pub enum Mode {
+    Spotlight(String),
+    Launchpad,
+}
+
+pub fn run(mode: Mode) -> Result<(), Box<dyn std::error::Error>> {
     let _session_lock = match lock_session() {
         Ok(lock) => lock,
         Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(()),
@@ -49,11 +54,16 @@ pub fn run(currency: String) -> Result<(), Box<dyn std::error::Error>> {
     gtk::init()?;
     let window = gtk::Window::new(gtk::WindowType::Toplevel);
     window.set_title("Celer");
-    window.set_widget_name("celer");
     window.set_decorated(false);
-    window.set_resizable(false);
-    window.set_app_paintable(true);
-    window.set_default_size(660, -1);
+    match mode {
+        Mode::Spotlight(_) => {
+            window.set_widget_name("celer");
+            window.set_app_paintable(true);
+            window.set_resizable(false);
+            window.set_default_size(660, -1);
+        }
+        Mode::Launchpad => window.set_widget_name("celer-launchpad"),
+    }
     let user_style = glib::user_config_dir().join("celer/style.css");
     if let Some(screen) = gtk::prelude::WidgetExt::screen(&window) {
         if let Some(visual) = screen.rgba_visual() {
@@ -80,16 +90,38 @@ pub fn run(currency: String) -> Result<(), Box<dyn std::error::Error>> {
     }
     if gtk_layer_shell::is_supported() {
         window.init_layer_shell();
-        window.set_namespace("celer");
         window.set_layer(Layer::Overlay);
         window.set_keyboard_mode(KeyboardMode::Exclusive);
-        if env::var_os("MANGO_INSTANCE_SIGNATURE").is_some() && !user_style.is_file() {
-            crate::blur::attach(&window);
+        match mode {
+            Mode::Spotlight(_) => {
+                window.set_namespace("celer");
+                if env::var_os("MANGO_INSTANCE_SIGNATURE").is_some() && !user_style.is_file() {
+                    crate::blur::attach(&window);
+                }
+            }
+            Mode::Launchpad => {
+                window.set_namespace("celer-launchpad");
+                for edge in [Edge::Top, Edge::Right, Edge::Bottom, Edge::Left] {
+                    window.set_anchor(edge, true);
+                }
+                // Fill the usable output without covering the space reserved by the bar.
+                window.set_exclusive_zone(0);
+            }
         }
+    } else if matches!(mode, Mode::Launchpad) {
+        window.maximize();
     } else {
         window.set_position(gtk::WindowPosition::Center);
     }
 
+    match mode {
+        Mode::Spotlight(currency) => spotlight(window, currency),
+        Mode::Launchpad => crate::launchpad::run(window),
+    }
+    Ok(())
+}
+
+fn spotlight(window: gtk::Window, currency: String) {
     let panel = gtk::Box::new(gtk::Orientation::Vertical, 0);
     panel.set_widget_name("celer-panel");
     window.add(&panel);
@@ -162,7 +194,6 @@ pub fn run(currency: String) -> Result<(), Box<dyn std::error::Error>> {
     launcher.window.show_all();
     launcher.search.grab_focus();
     gtk::main();
-    Ok(())
 }
 
 impl Launcher {
@@ -195,6 +226,12 @@ impl Launcher {
                 return glib::Propagation::Stop;
             }
             if let Some(launcher) = weak.upgrade() {
+                if (key == gdk::keys::constants::Return || key == gdk::keys::constants::KP_Enter)
+                    && let Some(row) = launcher.rows.selected_row()
+                {
+                    launcher.activate(&row);
+                    return glib::Propagation::Stop;
+                }
                 if key == gdk::keys::constants::Down {
                     launcher.select_relative(1);
                     return glib::Propagation::Stop;
@@ -226,7 +263,7 @@ impl Launcher {
             Query::Apps(phrase) => {
                 self.section.set_text("Applications");
                 self.clear();
-                for app in apps::matches(&self.apps, phrase) {
+                for app in apps::matches(&self.apps, phrase).into_iter().take(9) {
                     let image = if let Some(icon) = app.info.icon() {
                         gtk::Image::from_gicon(&icon, gtk::IconSize::LargeToolbar)
                     } else {
@@ -384,12 +421,7 @@ impl Launcher {
             .flatten();
         let result = match action {
             Some(Action::Open(app)) => {
-                let context = self.window.display().app_launch_context();
-                if let Some(context) = &context {
-                    context.set_timestamp(gtk::current_event_time());
-                }
-                app.launch(&[], context.as_ref())
-                    .map_err(|error| error.to_string())
+                apps::launch(&self.window, &app).map_err(|error| error.to_string())
             }
             Some(Action::Copy(value)) => copy(&value).map_err(|error| error.to_string()),
             None => return,

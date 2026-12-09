@@ -88,3 +88,49 @@
   min-width: 18px;
   padding: 1px 4px;
 }
+
+#celer-launchpad {
+  background-color: rgba(18, 18, 18, 0.82);
+  color: #fafafa;
+  font-family: "Noto Sans CJK JP", "Noto Sans", sans-serif;
+  font-size: 14px;
+}
+
+#celer-launchpad-search {
+  background-color: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  box-shadow: none;
+  color: #fafafa;
+  caret-color: #fafafa;
+  min-height: 42px;
+  padding: 0 12px;
+}
+
+#celer-launchpad-search image,
+#celer-launchpad-search placeholder,
+#celer-launchpad-status {
+  color: #bdbdbd;
+}
+
+#celer-launchpad-grid {
+  background: transparent;
+  color: #fafafa;
+}
+
+#celer-launchpad-grid flowboxchild {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 12px 8px;
+}
+
+#celer-launchpad-grid flowboxchild:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+#celer-launchpad-grid flowboxchild:focus,
+#celer-launchpad-grid flowboxchild:selected {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.25);
+}

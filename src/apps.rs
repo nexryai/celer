@@ -1,5 +1,5 @@
-use gtk::gio;
 use gtk::prelude::*;
+use gtk::{gio, glib};
 
 pub struct App {
     pub info: gio::AppInfo,
@@ -54,5 +54,13 @@ pub fn matches<'a>(apps: &'a [App], phrase: &str) -> Vec<&'a App> {
         })
         .collect();
     matches.sort_by_key(|(rank, _)| *rank);
-    matches.into_iter().take(9).map(|(_, app)| app).collect()
+    matches.into_iter().map(|(_, app)| app).collect()
+}
+
+pub fn launch(window: &gtk::Window, app: &gio::AppInfo) -> Result<(), glib::Error> {
+    let context = window.display().app_launch_context();
+    if let Some(context) = &context {
+        context.set_timestamp(gtk::current_event_time());
+    }
+    app.launch(&[], context.as_ref())
 }
