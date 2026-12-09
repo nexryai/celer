@@ -20,6 +20,16 @@ layer_rule=layer_name:^celer$,animation_type_open:zoom,animation_type_close:fade
 
 コンポジタが `celer` を見つけられない場合は、ショートカットのコマンドに実行ファイルの絶対パスを指定します。
 
+## SwayFX のアニメーション
+
+SwayFX の起動ショートカットに `CELER_ANIMATE=1` を指定します。Spotlight は 160 ms でフェードインし、Launchpad は 240 ms で下からスライドしながらフェードインします。GTK のアニメーション設定に従います。
+
+```ini
+bindsym $mod+space exec env CELER_ANIMATE=1 celer --spotlight
+bindsym --no-repeat --release Super_L exec env CELER_ANIMATE=1 celer --launchpad
+bindsym --no-repeat --release Super_R exec env CELER_ANIMATE=1 celer --launchpad
+```
+
 ## 既定の通貨
 
 `CELER_CURRENCY` は `1usd` などの入力で使う換算先を指定します。既定値は `JPY` です。コンポジタの環境変数に設定するか、Celer の起動コマンドで指定します。

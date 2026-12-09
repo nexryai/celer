@@ -20,6 +20,16 @@ layer_rule=layer_name:^celer$,animation_type_open:zoom,animation_type_close:fade
 
 如果合成器找不到 `celer`，请在快捷键命令中填写可执行文件的绝对路径。
 
+## SwayFX 动画
+
+在 SwayFX 启动快捷键中设置 `CELER_ANIMATE=1`。Spotlight 在 160 毫秒内淡入，Launchpad 在 240 毫秒内向上滑动并淡入。两种动画均遵循 GTK 的动画设置。
+
+```ini
+bindsym $mod+space exec env CELER_ANIMATE=1 celer --spotlight
+bindsym --no-repeat --release Super_L exec env CELER_ANIMATE=1 celer --launchpad
+bindsym --no-repeat --release Super_R exec env CELER_ANIMATE=1 celer --launchpad
+```
+
 ## 默认货币
 
 `CELER_CURRENCY` 控制 `1usd` 等查询的默认目标货币，默认为 `JPY`。可以在合成器的环境变量或 Celer 启动命令中设置：

@@ -23,6 +23,7 @@ pub fn run(window: gtk::Window) {
     panel.set_margin_top(28);
     panel.set_margin_bottom(24);
     window.add(&panel);
+    crate::launcher::animate_entry(&panel, 240, 24);
 
     let search = gtk::SearchEntry::new();
     search.set_widget_name("celer-launchpad-search");

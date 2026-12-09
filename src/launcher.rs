@@ -125,6 +125,7 @@ fn spotlight(window: gtk::Window, currency: String) {
     let panel = gtk::Box::new(gtk::Orientation::Vertical, 0);
     panel.set_widget_name("celer-panel");
     window.add(&panel);
+    animate_entry(&panel, 160, 0);
 
     let search = gtk::SearchEntry::new();
     search.set_widget_name("celer-search");
@@ -194,6 +195,44 @@ fn spotlight(window: gtk::Window, currency: String) {
     launcher.window.show_all();
     launcher.search.grab_focus();
     gtk::main();
+}
+
+pub(super) fn animate_entry(panel: &gtk::Box, duration_ms: u32, slide_px: i32) {
+    if !matches!(env::var("CELER_ANIMATE").as_deref(), Ok("1"))
+        || !gtk::Settings::default()
+            .is_some_and(|settings| settings.property::<bool>("gtk-enable-animations"))
+    {
+        return;
+    }
+
+    let top = panel.margin_top();
+    let bottom = panel.margin_bottom();
+    let start = Cell::new(None);
+    panel.set_opacity(0.0);
+    if slide_px != 0 {
+        panel.set_margin_top(top + slide_px);
+        panel.set_margin_bottom(bottom - slide_px);
+    }
+    panel.add_tick_callback(move |panel, clock| {
+        let now = clock.frame_time();
+        let start = start.get().unwrap_or_else(|| {
+            start.set(Some(now));
+            now
+        });
+        let progress = ((now - start) as f64 / (f64::from(duration_ms) * 1_000.0)).min(1.0);
+        let remaining = (1.0 - progress).powi(3);
+        panel.set_opacity(1.0 - remaining);
+        if slide_px != 0 {
+            let offset = (f64::from(slide_px) * remaining).round() as i32;
+            panel.set_margin_top(top + offset);
+            panel.set_margin_bottom(bottom - offset);
+        }
+        if progress == 1.0 {
+            glib::ControlFlow::Break
+        } else {
+            glib::ControlFlow::Continue
+        }
+    });
 }
 
 impl Launcher {

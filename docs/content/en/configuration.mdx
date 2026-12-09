@@ -20,6 +20,16 @@ layer_rule=layer_name:^celer$,animation_type_open:zoom,animation_type_close:fade
 
 If the compositor cannot find `celer`, replace it in the binding with the full path to the executable.
 
+## SwayFX animations
+
+Set `CELER_ANIMATE=1` in SwayFX launcher bindings. Spotlight fades in over 160 ms. Launchpad slides up and fades in over 240 ms. Both follow the GTK animation preference.
+
+```ini
+bindsym $mod+space exec env CELER_ANIMATE=1 celer --spotlight
+bindsym --no-repeat --release Super_L exec env CELER_ANIMATE=1 celer --launchpad
+bindsym --no-repeat --release Super_R exec env CELER_ANIMATE=1 celer --launchpad
+```
+
 ## Default currency
 
 `CELER_CURRENCY` sets the default target currency for queries such as `1usd`. It defaults to `JPY`. Set the variable in the compositor's environment or in the command that starts Celer:
